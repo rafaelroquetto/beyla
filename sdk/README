@@ -125,6 +125,7 @@ nor download SDK components, and each package is built independently:
   grafana-otel-java-autoinstrumentation     java/                    SDK_DIST
   grafana-otel-nodejs-autoinstrumentation   nodejs/                  SDK_DIST, SDK_ARCH
   grafana-otel-python-autoinstrumentation   python/                  SDK_DIST, SDK_ARCH
+  grafana-otel-ruby-autoinstrumentation     ruby/                    SDK_DIST, SDK_ARCH
 
 SDK_DIST is the SDK artifact directory (sdk/build/beyla-sdk/<arch>/dist) and
 SDK_ARCH its architecture (amd64 or arm64).
@@ -155,13 +156,15 @@ NFPM=nfpm; install the same version from:
 
 Example, for arm64:
 
-    make -C sdk java nodejs python SDK_ARCH=arm64
+    make -C sdk java nodejs python ruby SDK_ARCH=arm64
 
     make -C sdk/packaging/java deb SDK_DIST=$PWD/sdk/build/beyla-sdk/arm64/dist
 
     make -C sdk/packaging/nodejs deb SDK_DIST=$PWD/sdk/build/beyla-sdk/arm64/dist SDK_ARCH=arm64
 
     make -C sdk/packaging/python deb SDK_DIST=$PWD/sdk/build/beyla-sdk/arm64/dist SDK_ARCH=arm64
+
+    make -C sdk/packaging/ruby deb SDK_DIST=$PWD/sdk/build/beyla-sdk/arm64/dist SDK_ARCH=arm64
 
 Packages are written to build/beyla-packaging/ in the package directory.
 BUILD_DIR selects another location; "make clean" removes only the
@@ -183,5 +186,5 @@ injector from the opentelemetry-packaging releases:
       'dpkg -i /pkg/*.deb && ls /etc/opentelemetry/injector/conf.d'
 
 Applications started after the injector package is installed are instrumented;
-the Java agent logs its version at startup. Node.js needs a supported version
-(see nodejs/README.md), Python likewise (python/README.md).
+the Java agent logs its version at startup. Node.js needs version 22.15.0
+or newer.
