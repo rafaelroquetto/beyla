@@ -111,3 +111,69 @@ Node.js, opentelemetry-operator/version.txt.
 directory to packaging/docker/Dockerfile as the "artifacts" named build
 context. The image keeps the previous contents, entry point and
 copy-to-volume.sh behaviour.
+
+
+NATIVE PACKAGES
+===============
+
+Each subdirectory builds one package with nFPM (https://nfpm.goreleaser.com)
+from prebuilt SDK artifacts (see SDK DISTRIBUTION above). The Makefiles neither build
+nor download SDK components, and each package is built independently:
+
+  Package                                   Directory                Inputs
+  ----------------------------------------  -----------------------  ---------------------------------------
+  grafana-otel-java-autoinstrumentation     java/                    SDK_DIST
+
+SDK_DIST is the SDK artifact directory (sdk/build/beyla-sdk/<arch>/dist).
+A package's version is the version of its component, which the SDK build
+records in SDK_DIST/versions, followed by a dash and REVISION, for example
+0.83.1-0. REVISION is 0 by default, meaning unset; increase it when we change
+a package without changing the version of the component. The component's
+version can be overridden with the variable of the package's Makefile, for
+example NODEJS_VERSION.
+
+The package follows the OpenTelemetry packaging architecture for vendor
+packages: it provides the upstream "...-autoinstrumentation1" interface and
+conflicts with and replaces the upstream package. The architecture is
+described at:
+
+  https://github.com/open-telemetry/opentelemetry-packaging/blob/main/docs/design/packages-meta-architecture.md
+
+
+BUILDING
+--------
+
+Prerequisites are GNU Make and a container engine (OCI_BIN, "docker" by
+default) that runs the pinned nFPM image, ghcr.io/goreleaser/nfpm
+(NFPM_VERSION in each Makefile). To use a local nFPM instead, pass
+NFPM=nfpm; install the same version from:
+
+  https://github.com/goreleaser/nfpm/releases
+
+Example, for amd64:
+
+    make -C sdk java SDK_ARCH=amd64
+
+    make -C sdk/packaging/java deb SDK_DIST=$PWD/sdk/build/beyla-sdk/amd64/dist
+
+Packages are written to build/beyla-packaging/ in the package directory.
+BUILD_DIR selects another location; "make clean" removes only the
+beyla-packaging directory below it.
+
+
+MANUAL VERIFICATION
+-------------------
+
+    dpkg-deb --info sdk/packaging/java/build/beyla-packaging/*.deb
+    dpkg-deb --contents sdk/packaging/java/build/beyla-packaging/*.deb
+
+To try a package in a disposable container, install it, then the upstream
+injector from the opentelemetry-packaging releases:
+
+  https://github.com/open-telemetry/opentelemetry-packaging/releases
+
+    docker run --rm -v $PWD/sdk/packaging/java/build/beyla-packaging:/pkg:ro debian:trixie sh -c \
+      'dpkg -i /pkg/*.deb && ls /etc/opentelemetry/injector/conf.d'
+
+Applications started after the injector package is installed are instrumented;
+the Java agent logs its version at startup.
