@@ -171,6 +171,21 @@ BUILD_DIR selects another location; "make clean" removes only the
 beyla-packaging directory below it.
 
 
+UPSTREAM PACKAGE
+----------------
+
+injector/ builds the opentelemetry-injector package unchanged from
+opentelemetry-packaging (https://github.com/open-telemetry/opentelemetry-packaging),
+pinned in upstream.mk to the revision that ships injector v0.12.1. It does not
+use SDK_DIST; upstream downloads the release itself. Besides SDK_ARCH, it needs
+Go (the version in upstream's go.mod), git and network access:
+
+    make -C sdk/packaging/injector deb SDK_ARCH=arm64
+
+The version is 0.0.4~grafana1, which sorts after upstream's 0.0.3 and before a
+real 0.0.4.
+
+
 MANUAL VERIFICATION
 -------------------
 
