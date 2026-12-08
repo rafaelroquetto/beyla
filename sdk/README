@@ -123,8 +123,10 @@ nor download SDK components, and each package is built independently:
   Package                                   Directory                Inputs
   ----------------------------------------  -----------------------  ---------------------------------------
   grafana-otel-java-autoinstrumentation     java/                    SDK_DIST
+  grafana-otel-nodejs-autoinstrumentation   nodejs/                  SDK_DIST, SDK_ARCH
 
-SDK_DIST is the SDK artifact directory (sdk/build/beyla-sdk/<arch>/dist).
+SDK_DIST is the SDK artifact directory (sdk/build/beyla-sdk/<arch>/dist) and
+SDK_ARCH its architecture (amd64 or arm64).
 A package's version is the version of its component, which the SDK build
 records in SDK_DIST/versions, followed by a dash and REVISION, for example
 0.83.1-0. REVISION is 0 by default, meaning unset; increase it when we change
@@ -132,10 +134,10 @@ a package without changing the version of the component. The component's
 version can be overridden with the variable of the package's Makefile, for
 example NODEJS_VERSION.
 
-The package follows the OpenTelemetry packaging architecture for vendor
-packages: it provides the upstream "...-autoinstrumentation1" interface and
-conflicts with and replaces the upstream package. The architecture is
-described at:
+The packages follow the OpenTelemetry packaging architecture for
+vendor packages: they provide the upstream "...-autoinstrumentation1"
+interface and conflict with and replace the upstream package. The architecture
+is described at:
 
   https://github.com/open-telemetry/opentelemetry-packaging/blob/main/docs/design/packages-meta-architecture.md
 
@@ -150,11 +152,13 @@ NFPM=nfpm; install the same version from:
 
   https://github.com/goreleaser/nfpm/releases
 
-Example, for amd64:
+Example, for arm64:
 
-    make -C sdk java SDK_ARCH=amd64
+    make -C sdk java nodejs SDK_ARCH=arm64
 
-    make -C sdk/packaging/java deb SDK_DIST=$PWD/sdk/build/beyla-sdk/amd64/dist
+    make -C sdk/packaging/java deb SDK_DIST=$PWD/sdk/build/beyla-sdk/arm64/dist
+
+    make -C sdk/packaging/nodejs deb SDK_DIST=$PWD/sdk/build/beyla-sdk/arm64/dist SDK_ARCH=arm64
 
 Packages are written to build/beyla-packaging/ in the package directory.
 BUILD_DIR selects another location; "make clean" removes only the
@@ -176,4 +180,5 @@ injector from the opentelemetry-packaging releases:
       'dpkg -i /pkg/*.deb && ls /etc/opentelemetry/injector/conf.d'
 
 Applications started after the injector package is installed are instrumented;
-the Java agent logs its version at startup.
+the Java agent logs its version at startup. Node.js needs a supported version
+(see nodejs/README.md).
