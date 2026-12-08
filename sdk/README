@@ -116,9 +116,18 @@ copy-to-volume.sh behaviour.
 NATIVE PACKAGES
 ===============
 
-Each subdirectory builds one package with nFPM (https://nfpm.goreleaser.com)
-from prebuilt SDK artifacts (see SDK DISTRIBUTION above). The Makefiles neither build
-nor download SDK components, and each package is built independently:
+Each subdirectory builds one DEB. There are three kinds:
+
+  * Artifact-consuming packages (java/, nodejs/, python/, ruby/, dotnet/) are
+    built with nFPM (https://nfpm.goreleaser.com) from prebuilt SDK artifacts
+    (see SDK DISTRIBUTION above). Their Makefiles neither build nor download SDK
+    components.
+
+  * The upstream package builder (injector/) runs upstream's own package
+    builder at a pinned revision, see "Upstream package" below.
+
+  * The product package (grafana-opentelemetry/) is built with nFPM and
+    contains only configuration; it depends on all the others and on Alloy.
 
   Package                                   Directory                Inputs
   ----------------------------------------  -----------------------  ---------------------------------------
@@ -127,6 +136,8 @@ nor download SDK components, and each package is built independently:
   grafana-otel-python-autoinstrumentation   python/                  SDK_DIST, SDK_ARCH
   grafana-otel-ruby-autoinstrumentation     ruby/                    SDK_DIST, SDK_ARCH
   grafana-otel-dotnet-autoinstrumentation   dotnet/                  SDK_DIST, SDK_ARCH
+  opentelemetry-injector                    injector/                SDK_ARCH
+  grafana-opentelemetry                     grafana-opentelemetry/   REVISION
 
 SDK_DIST is the SDK artifact directory (sdk/build/beyla-sdk/<arch>/dist) and
 SDK_ARCH its architecture (amd64 or arm64).
@@ -137,7 +148,7 @@ a package without changing the version of the component. The component's
 version can be overridden with the variable of the package's Makefile, for
 example NODEJS_VERSION.
 
-The packages follow the OpenTelemetry packaging architecture for
+The five language packages follow the OpenTelemetry packaging architecture for
 vendor packages: they provide the upstream "...-autoinstrumentation1"
 interface and conflict with and replace the upstream package. The architecture
 is described at:
@@ -190,6 +201,31 @@ Go (the version in upstream's go.mod), git and network access:
 
 The version is 0.0.4~grafana1, which sorts after upstream's 0.0.3 and before a
 real 0.0.4.
+
+
+PRODUCT PACKAGE
+---------------
+
+    make -C sdk/packaging/grafana-opentelemetry deb
+
+The package is architecture-independent, its version is REVISION alone, and it
+depends on "alloy", which comes
+from the Grafana APT repository (https://apt.grafana.com), and on the six
+packages above, which have to be available to apt as well. In a container, the
+packages can be given to apt as files:
+
+    apt-get install ./grafana-opentelemetry_*.deb ./opentelemetry-*.deb ./grafana-otel-*.deb
+
+Installing it activates the injector, which is in /etc/ld.so.preload, and
+points injected applications at http://127.0.0.1:14318, but nothing listens
+there until Alloy is run with /etc/grafana-opentelemetry/config.alloy.
+That configuration can be checked and run with:
+
+    alloy validate /etc/grafana-opentelemetry/config.alloy
+    alloy run --storage.path=/tmp/alloy /etc/grafana-opentelemetry/config.alloy
+
+and the telemetry it receives is counted by otelcol_receiver_accepted_* on
+http://127.0.0.1:12345/metrics.
 
 
 MANUAL VERIFICATION
