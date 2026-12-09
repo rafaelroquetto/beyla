@@ -46,6 +46,15 @@ The "image" target requires prebuilt SDK artifacts and does not rebuild them.
 sdk/packaging/docker/Dockerfile copies each required artifact explicitly, so
 the image build fails if one is missing, however it is invoked.
 
+Build the Debian packages of everything, from the built artifacts:
+
+    make -C sdk deb          # or "build-deb" to build the SDKs first
+
+This runs "make deb" of sdk/packaging, which builds each package, see
+NATIVE PACKAGES below. Set REVISION, 0 by default, to give the packages their
+revision. The packages, of all architectures, are written to
+sdk/build/beyla-sdk/packages.
+
 Remove all build output:
 
     make -C sdk clean
@@ -199,6 +208,18 @@ Example, for arm64:
 
     make -C sdk/packaging/dotnet deb SDK_DIST=$PWD/sdk/build/beyla-sdk/arm64/dist SDK_ARCH=arm64
 
+To build all the packages at once, from the built artifacts, run
+"make -C sdk deb", or "make -C sdk build-deb" to build the SDKs first. These
+run "make deb" of this directory, which also builds the injector and the
+product package, downloads Alloy and builds the bundle. They accept REVISION.
+The packages are written to sdk/build/beyla-sdk/packages, which
+"make -C sdk clean" removes with the rest of the SDK build output, and the
+upstream checkout used for the injector is kept beside it.
+
+This directory's Makefile can also be run directly, with the same SDK_DIST and
+SDK_ARCH as a single package. The packages are then written to
+build/packages/ here.
+
 Packages are written to build/beyla-packaging/ in the package directory.
 BUILD_DIR selects another location; "make clean" removes only the
 beyla-packaging directory below it.
@@ -275,9 +296,13 @@ checked against its SHA256SUMS, so it needs only a container engine:
 
     make -C sdk/packaging/installer installer SDK_DIST=$PWD/sdk/build/beyla-sdk/arm64/dist SDK_ARCH=arm64
 
-The executable is written to build/beyla-packaging/
-grafana-opentelemetry-installer_<REVISION>_linux_<arch> in that directory, and
-is about 250 MB. Run as root on a systemd and glibc host of that architecture:
+"make -C sdk installer" builds it from the built SDK artifacts, and
+"make -C sdk build-installer" builds the SDKs first, as for the packages. They
+accept REVISION and write the executable, named
+grafana-opentelemetry-installer_<REVISION>_linux_<arch> and about 250 MB, to
+sdk/build/beyla-sdk/packages; run directly, the Makefile writes it to
+build/beyla-packaging/ in its directory. Run it as root on a systemd and glibc
+host of that architecture:
 
     grafana-opentelemetry-installer install
     grafana-opentelemetry-installer status

@@ -15,7 +15,7 @@ BUILD_ROOT := $(BUILD_DIR)/beyla-sdk
 DIST := $(BUILD_ROOT)/$(SDK_ARCH)/dist
 WORK := $(BUILD_ROOT)/$(SDK_ARCH)/.work
 
-.PHONY: all image build-image clean injector java dotnet python python-glibc python-musl nodejs ruby ruby-glibc ruby-musl
+.PHONY: all image build-image deb build-deb installer build-installer clean injector java dotnet python python-glibc python-musl nodejs ruby ruby-glibc ruby-musl
 
 all: injector java dotnet python nodejs ruby
 
@@ -116,6 +116,18 @@ image:
 
 build-image: all
 	$(MAKE) image
+
+deb:
+	$(MAKE) -C packaging deb BUILD_DIR=$(abspath $(BUILD_ROOT)) SDK_DIST=$(abspath $(DIST)) SDK_ARCH=$(SDK_ARCH) OCI_BIN=$(OCI_BIN)
+
+build-deb: all
+	$(MAKE) deb
+
+installer:
+	$(MAKE) -C packaging installer BUILD_DIR=$(abspath $(BUILD_ROOT)) SDK_DIST=$(abspath $(DIST)) SDK_ARCH=$(SDK_ARCH) OCI_BIN=$(OCI_BIN)
+
+build-installer: all
+	$(MAKE) installer
 
 clean:
 	rm -rf -- "$(BUILD_ROOT)"
