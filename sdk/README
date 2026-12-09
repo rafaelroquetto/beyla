@@ -61,6 +61,11 @@ Targets, and where their output goes (below build/beyla-sdk/<arch>/dist):
   nodejs                                  agents/node.js/               components/nodejs/Dockerfile
   ruby, ruby-glibc, ruby-musl             agents/ruby/{glibc,musl}      components/ruby/Dockerfile
 
+Each of these also records the version of what it built, as the content of a
+file named after the component below dist/versions: injector, java, dotnet,
+python, nodejs and ruby. For Python and Ruby it is the version of the glibc
+build. The image does not contain these files.
+
 Variables:
 
   SDK_ARCH    amd64 or arm64, the host architecture by default.
@@ -81,7 +86,7 @@ ARTIFACT CONTRACT
 -----------------
 
 sdk/build/beyla-sdk/<arch>/dist mirrors the /dist tree of the instrumentation
-image, laid out as in the table above.
+image, laid out as in the table above, plus the versions directory.
 
   * Each component owns one subtree and replaces it wholesale when rebuilt, so
     nothing from a previous build survives and other components are untouched.
