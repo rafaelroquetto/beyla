@@ -116,7 +116,7 @@ copy-to-volume.sh behaviour.
 NATIVE PACKAGES
 ===============
 
-Each subdirectory provides one DEB. There are four kinds:
+Each subdirectory provides one DEB. There are five kinds:
 
   * Artifact-consuming packages (java/, nodejs/, python/, ruby/, dotnet/) are
     built with nFPM (https://nfpm.goreleaser.com) from prebuilt SDK artifacts
@@ -134,6 +134,15 @@ Each subdirectory provides one DEB. There are four kinds:
     the release's SHA256SUMS, so that the product package can be installed
     from the packages built here alone.
 
+  * The bundle package (bundle/) contains everything of the others in one
+    package, laid out as in them, and replaces them: the language agents and
+    our configuration come from SDK_DIST and the files of the other
+    directories, and the injector and Alloy from their own packages, which its
+    Makefile builds and downloads itself, so that it can be built on its own.
+    The maintainer scripts of those two packages are shipped inside it
+    unchanged and run by its own postinst and prerm. Unpacking them needs a
+    container image with dpkg-deb (DPKG_IMAGE, debian:trixie-slim by default).
+
   Package                                   Directory                Inputs
   ----------------------------------------  -----------------------  ---------------------------------------
   grafana-otel-java-autoinstrumentation     java/                    SDK_DIST
@@ -144,6 +153,7 @@ Each subdirectory provides one DEB. There are four kinds:
   opentelemetry-injector                    injector/                SDK_ARCH
   grafana-opentelemetry                     grafana-opentelemetry/   REVISION
   alloy (upstream, downloaded)              alloy/                   SDK_ARCH
+  grafana-opentelemetry-bundle              bundle/                  SDK_DIST, SDK_ARCH, REVISION
 
 SDK_DIST is the SDK artifact directory (sdk/build/beyla-sdk/<arch>/dist) and
 SDK_ARCH its architecture (amd64 or arm64).
