@@ -261,3 +261,42 @@ injector from the opentelemetry-packaging releases:
 Applications started after the injector package is installed are instrumented;
 the Java agent logs its version at startup. Node.js needs version 22.15.0
 or newer.
+
+
+STATIC INSTALLER
+----------------
+
+For hosts where the packages cannot be used, sdk/packaging/installer builds one
+self-contained executable per architecture that carries everything of the
+bundle package and installs it by itself: the Java, .NET, Node.js, Python and
+Ruby agents, the injector and Alloy. It is a Go program that embeds the
+release, built in a Dockerfile from SDK_DIST and the Alloy release, which is
+checked against its SHA256SUMS, so it needs only a container engine:
+
+    make -C sdk/packaging/installer installer SDK_DIST=$PWD/sdk/build/beyla-sdk/arm64/dist SDK_ARCH=arm64
+
+The executable is written to build/beyla-packaging/
+grafana-opentelemetry-installer_<REVISION>_linux_<arch> in that directory, and
+is about 250 MB. Run as root on a systemd and glibc host of that architecture:
+
+    grafana-opentelemetry-installer install
+    grafana-opentelemetry-installer status
+    grafana-opentelemetry-installer uninstall [--purge]
+
+Everything but the configuration goes below /opt/grafana-opentelemetry
+(--prefix selects another directory), in one directory per release and a
+"current" symlink to one of them:
+
+  * /etc/opentelemetry/injector/conf.d has the drop-ins of the agents, which
+    point through "current", and /etc/ld.so.preload gets the injector library
+    below "current", added without touching other entries.
+  * /etc/grafana-opentelemetry has env.conf and config.alloy, as in the
+    product package.
+  * /etc/systemd/system/alloy.service runs Alloy with config.alloy as a
+    dynamic user. Like the packages it is not enabled or started.
+
+The injector reads /etc/opentelemetry/injector, which is why that stays in
+/etc. The installer refuses to run when dpkg or rpm report the packages of the
+same software as installed. "uninstall" removes the preload entry first,
+because the dynamic linker complains in every process about an entry that
+points at a missing file.
