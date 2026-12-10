@@ -281,7 +281,12 @@ is about 250 MB. Run as root on a systemd and glibc host of that architecture:
 
     grafana-opentelemetry-installer install
     grafana-opentelemetry-installer status
+    grafana-opentelemetry-installer files
     grafana-opentelemetry-installer uninstall [--purge]
+
+"files" prints every file the installer owns, one per line: those of each
+installed release, the manifest, the "current" link and the configuration
+files it wrote, but not /etc/ld.so.preload, which is shared.
 
 Everything but the configuration goes below /opt/grafana-opentelemetry
 (--prefix selects another directory), in one directory per release and a
