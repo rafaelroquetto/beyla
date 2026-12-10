@@ -2,364 +2,177 @@ SDK DISTRIBUTION
 ================
 
 This directory builds the OpenTelemetry injector and the Java, .NET, Python,
-Node.js and Ruby instrumentation agents that Beyla distributes, and assembles
-the Kubernetes instrumentation image from them. sdk/Makefile is
-self-contained. The sources of the components are in components/, and the
-native packages, the installer and the image assembly in packaging/.
+Node.js and Ruby instrumentation agents that Beyla distributes, and packages
+them, together with Grafana Alloy, as a way to deploy Grafana's
+OpenTelemetry-based observability solution easily:
+
+  * On hosts: a set of DEB packages, one per component plus a product package
+    that configures them, or a single bundle package with everything. Alloy
+    receives the telemetry of the instrumented applications; the injector
+    instruments every application started on the host, without changing it.
+  * On hosts without usable packages: a static installer, one executable that
+    carries the same content as the bundle.
+  * On Kubernetes: an instrumentation image holding the injector and the
+    agents, which copies them into a volume shared with the application pods.
+
+  components/   What is distributed: the pinned versions and the build recipes
+                of the injector and of each agent. Alloy is not built here; its
+                upstream release is downloaded by the packaging.
+  packaging/    How it is distributed: the Kubernetes image, the DEB packages
+                and the static installer.
+  Makefile      Builds the components and drives the packaging. The commands
+                below are run in this directory.
 
 
-PREREQUISITES
--------------
+PARAMETERS
+----------
 
-  * GNU Make, curl and unzip. The injector, Java and .NET agents are
-    downloaded.
+Make variables, set on the command line:
 
-  * Docker with BuildKit for Python, Node.js, Ruby and the image. "build
-    --output type=local,dest=...", "--build-context" and "--load" must be
-    supported. Podman has not been verified.
+  * SDK_ARCH  amd64 or arm64; the host's by default. The architecture to
+    build for, and that of an SDK_DIST.
+  * BUILD_DIR  Where build output goes, "build" by default. If you change it,
+    choose a path outside this directory: Docker receives this directory as
+    its build context, so output inside it would be sent with every build.
+  * OCI_BIN  The container engine, "docker" by default.
+  * REVISION  Revision of the packages and the installer, 0 by default.
+    Increase it when a package changes without a change in the version of its
+    component.
+  * SDK_DIST  The directory holding the built SDK components (the output of
+    "make" here, build/beyla-sdk/<SDK_ARCH>/dist by default) that the
+    packages and the installer are made from. "make deb" and "make installer"
+    set it for you. Set it yourself only when running make inside packaging/
+    to package components that were built earlier or elsewhere. It must hold
+    components for SDK_ARCH.
+  * IMAGE  Tag of the Kubernetes image.
 
-  * For an SDK_ARCH other than the host's, the Python, Node.js and Ruby builds
-    run target-architecture code and need emulation, for example QEMU with
-    binfmt_misc. Downloads and image assembly do not.
-
-
-USAGE
------
-
-Build individual SDKs:
-
-    make -C sdk java
-    make -C sdk python
-    make -C sdk injector dotnet nodejs ruby
-
-Build every SDK and assemble the Kubernetes image:
-
-    make -C sdk build-image
-
-This runs the two steps below in order, also with "make -j". They can be run
-separately:
-
-    make -C sdk all     # build every SDK
-    make -C sdk image   # assemble the image from the built artifacts
-
-The "image" target requires prebuilt SDK artifacts and does not rebuild them.
-sdk/packaging/docker/Dockerfile copies each required artifact explicitly, so
-the image build fails if one is missing, however it is invoked.
-
-Build the Debian packages of everything, from the built artifacts:
-
-    make -C sdk deb          # or "build-deb" to build the SDKs first
-
-This runs "make deb" of sdk/packaging, which builds each package, see
-NATIVE PACKAGES below. Set REVISION, 0 by default, to give the packages their
-revision. The packages, of all architectures, are written to
-sdk/build/beyla-sdk/packages.
-
-Remove all build output:
-
-    make -C sdk clean
-
-Targets, and where their output goes (below build/beyla-sdk/<arch>/dist):
-
-  Target                                  Output                        Built with
-  --------------------------------------  ----------------------------  -------------------
-  injector                                injector/                     curl
-  java                                    agents/jvm/                   curl
-  dotnet                                  agents/dotnet/{glibc,musl}    curl, unzip
-  python, python-glibc, python-musl       agents/python/{glibc,musl}    components/python/Dockerfile
-  nodejs                                  agents/node.js/               components/nodejs/Dockerfile
-  ruby, ruby-glibc, ruby-musl             agents/ruby/{glibc,musl}      components/ruby/Dockerfile
-
-Each of these also records the version of what it built, as the content of a
-file named after the component below dist/versions: injector, java, dotnet,
-python, nodejs and ruby. For Python and Ruby it is the version of the glibc
-build. The image does not contain these files.
-
-Variables:
-
-  SDK_ARCH    amd64 or arm64, the host architecture by default.
-
-  OCI_BIN     Container engine, "docker" by default.
-
-  BUILD_DIR   Directory that holds the build output, "build" by default. The
-              SDK writes only to its own "beyla-sdk" subdirectory, which is all
-              "make clean" removes. A custom path should be outside sdk/, the
-              Docker build context; the default is excluded by
-              sdk/.dockerignore.
-
-  IMAGE       Tag of the image, which "make image" loads into the local
-              engine.
+    make deb SDK_ARCH=arm64 REVISION=2
+    # package components built earlier, running a packaging Makefile directly
+    make -C packaging/java deb SDK_DIST=$PWD/build/beyla-sdk/arm64/dist
 
 
-ARTIFACT CONTRACT
------------------
+BUILDING THE COMPONENTS
+-----------------------
 
-sdk/build/beyla-sdk/<arch>/dist mirrors the /dist tree of the instrumentation
-image, laid out as in the table above, plus the versions directory.
+Requires GNU Make, curl, unzip and Docker with BuildKit. Building Python,
+Node.js and Ruby for an architecture other than the host's needs emulation,
+for example QEMU with binfmt_misc.
 
-  * Each component owns one subtree and replaces it wholesale when rebuilt, so
-    nothing from a previous build survives and other components are untouched.
+    make all                  # or a single component, such as "make java"
+    make clean
 
-  * Components are built in a scratch directory and moved into place on
-    success. A subtree is removed before it is rebuilt, so a failed rebuild
-    leaves it missing, not stale or partial.
+Output goes to build/beyla-sdk/<arch>/dist. That tree is the artifact contract between the components and the packaging,
+and mirrors the /dist tree of the instrumentation image.
 
-  * Components do not depend on each other, so "make -j" can build independent
-    component targets in parallel within one invocation. "image" and "clean"
-    must not run concurrently with artifact builds. Concurrent invocations that
-    write to the same BUILD_DIR and SDK_ARCH are not supported either.
+  * Each component owns one subtree and replaces it wholesale when rebuilt. A
+    failed rebuild leaves it missing, not stale or partial.
+  * Each component also records the version of what it built in
+    dist/versions/<component>.
+  * Components do not depend on each other, so "make -j" is safe within one
+    invocation. Concurrent invocations on the same build directory are not.
+  * Nothing is tracked as up to date; every invocation rebuilds what it is
+    asked for.
 
-  * Every invocation rebuilds what it is asked for; nothing is tracked as up to
-    date.
+Versions are pinned in version files below components/.
 
-Versions are pinned below components/, in opentelemetry-injector/version.txt,
-java/version.txt, ruby/upstream-revision.txt and, for .NET, Python and
-Node.js, opentelemetry-operator/version.txt.
 
-"make image" runs packaging/docker/Makefile, which passes the artifact
-directory to packaging/docker/Dockerfile as the "artifacts" named build
-context. The image keeps the previous contents, entry point and
-copy-to-volume.sh behaviour.
+DISTRIBUTION
+------------
+
+Everything below consumes the built artifacts. Each target has a "build-"
+variant, such as "build-image", that builds the components first.
+
+  make image       The Kubernetes instrumentation image, from
+                   packaging/docker.
+  make deb         The Debian packages and, in the same run, the bundle.
+  make installer   The static installer.
+
+Packages and the installer, of all architectures, go to
+build/beyla-sdk/packages.
 
 
 NATIVE PACKAGES
-===============
-
-Each subdirectory provides one DEB. There are five kinds:
-
-  * Artifact-consuming packages (java/, nodejs/, python/, ruby/, dotnet/) are
-    built with nFPM (https://nfpm.goreleaser.com) from prebuilt SDK artifacts
-    (see SDK DISTRIBUTION above). Their Makefiles neither build nor download SDK
-    components.
-
-  * The upstream package builder (injector/) runs upstream's own package
-    builder at a pinned revision, see "Upstream package" below.
-
-  * The product package (grafana-opentelemetry/) is built with nFPM and
-    contains only configuration; it depends on all the others and on Alloy.
-
-  * The Alloy package (alloy/) is not built: the upstream release package of
-    the version pinned in alloy/version.txt is downloaded and verified against
-    the release's SHA256SUMS, so that the product package can be installed
-    from the packages built here alone.
-
-  * The bundle package (bundle/) contains everything of the others in one
-    package, laid out as in them, and replaces them: the language agents and
-    our configuration come from SDK_DIST and the files of the other
-    directories, and the injector and Alloy from their own packages, which its
-    Makefile builds and downloads itself, so that it can be built on its own.
-    The maintainer scripts of those two packages are shipped inside it
-    unchanged and run by its own postinst and prerm. Unpacking them needs a
-    container image with dpkg-deb (DPKG_IMAGE, debian:trixie-slim by default).
-
-  Package                                   Directory                Inputs
-  ----------------------------------------  -----------------------  ---------------------------------------
-  grafana-otel-java-autoinstrumentation     java/                    SDK_DIST
-  grafana-otel-nodejs-autoinstrumentation   nodejs/                  SDK_DIST, SDK_ARCH
-  grafana-otel-python-autoinstrumentation   python/                  SDK_DIST, SDK_ARCH
-  grafana-otel-ruby-autoinstrumentation     ruby/                    SDK_DIST, SDK_ARCH
-  grafana-otel-dotnet-autoinstrumentation   dotnet/                  SDK_DIST, SDK_ARCH
-  opentelemetry-injector                    injector/                SDK_ARCH
-  grafana-opentelemetry                     grafana-opentelemetry/   REVISION
-  alloy (upstream, downloaded)              alloy/                   SDK_ARCH
-  grafana-opentelemetry-bundle              bundle/                  SDK_DIST, SDK_ARCH, REVISION
-
-SDK_DIST is the SDK artifact directory (sdk/build/beyla-sdk/<arch>/dist) and
-SDK_ARCH its architecture (amd64 or arm64).
-A package's version is the version of its component, which the SDK build
-records in SDK_DIST/versions, followed by a dash and REVISION, for example
-0.83.1-0. REVISION is 0 by default, meaning unset; increase it when we change
-a package without changing the version of the component. The component's
-version can be overridden with the variable of the package's Makefile, for
-example NODEJS_VERSION.
-
-The five language packages follow the OpenTelemetry packaging architecture for
-vendor packages: they provide the upstream "...-autoinstrumentation1"
-interface and conflict with and replace the upstream package. The architecture
-is described at:
-
-  https://github.com/open-telemetry/opentelemetry-packaging/blob/main/docs/design/packages-meta-architecture.md
-
-The Python, Ruby and .NET packages contain only the glibc build of their agent,
-so musl-based systems such as Alpine Linux are not covered.
-
-
-BUILDING
---------
-
-Prerequisites are GNU Make and a container engine (OCI_BIN, "docker" by
-default) that runs the pinned nFPM image, ghcr.io/goreleaser/nfpm
-(NFPM_VERSION in each Makefile). To use a local nFPM instead, pass
-NFPM=nfpm; install the same version from:
-
-  https://github.com/goreleaser/nfpm/releases
-
-Example, for arm64:
-
-    make -C sdk java nodejs python ruby dotnet SDK_ARCH=arm64
-
-    make -C sdk/packaging/java deb SDK_DIST=$PWD/sdk/build/beyla-sdk/arm64/dist
-
-    make -C sdk/packaging/nodejs deb SDK_DIST=$PWD/sdk/build/beyla-sdk/arm64/dist SDK_ARCH=arm64
-
-    make -C sdk/packaging/python deb SDK_DIST=$PWD/sdk/build/beyla-sdk/arm64/dist SDK_ARCH=arm64
-
-    make -C sdk/packaging/ruby deb SDK_DIST=$PWD/sdk/build/beyla-sdk/arm64/dist SDK_ARCH=arm64
-
-    make -C sdk/packaging/dotnet deb SDK_DIST=$PWD/sdk/build/beyla-sdk/arm64/dist SDK_ARCH=arm64
-
-To build all the packages at once, from the built artifacts, run
-"make -C sdk deb", or "make -C sdk build-deb" to build the SDKs first. These
-run "make deb" of this directory, which also builds the injector and the
-product package, downloads Alloy and builds the bundle. They accept REVISION.
-The packages are written to sdk/build/beyla-sdk/packages, which
-"make -C sdk clean" removes with the rest of the SDK build output, and the
-upstream checkout used for the injector is kept beside it.
-
-This directory's Makefile can also be run directly, with the same SDK_DIST and
-SDK_ARCH as a single package. The packages are then written to
-build/packages/ here.
-
-Packages are written to build/beyla-packaging/ in the package directory.
-BUILD_DIR selects another location; "make clean" removes only the
-beyla-packaging directory below it.
-
-
-UPSTREAM PACKAGE
-----------------
-
-injector/ builds the opentelemetry-injector package unchanged from
-opentelemetry-packaging (https://github.com/open-telemetry/opentelemetry-packaging),
-pinned in upstream.mk to the revision that ships injector v0.12.1. It does not
-use SDK_DIST; upstream downloads the release itself. Besides SDK_ARCH, it needs
-Go (the version in upstream's go.mod), git and network access:
-
-    make -C sdk/packaging/injector deb SDK_ARCH=arm64
-
-The version is 0.0.4~grafana1, which sorts after upstream's 0.0.3 and before a
-real 0.0.4.
-
-
-PRODUCT PACKAGE
 ---------------
 
-    make -C sdk/packaging/grafana-opentelemetry deb
+packaging/ has one directory per package, each with its own Makefile and a
+"deb" target that can be run on its own, given SDK_DIST
+and SDK_ARCH. Packages are built with nFPM (https://nfpm.goreleaser.com) in a
+container, which needs no installation.
 
-The package is architecture-independent, its version is REVISION alone, and it
-depends on "alloy", which comes
-from the Grafana APT repository (https://apt.grafana.com), and on the six
-packages above, which have to be available to apt as well. In a container, the
-packages can be given to apt as files:
+  * The five language packages contain only the SDK artifacts. They follow the
+    OpenTelemetry packaging architecture for vendor packages, providing the
+    upstream "...-autoinstrumentation1" interface and conflicting with and
+    replacing the upstream packages:
+    https://github.com/open-telemetry/opentelemetry-packaging/blob/main/docs/design/packages-meta-architecture.md
+  * The injector package is upstream's own, built unchanged at a revision
+    pinned in packaging/upstream.mk, with version 0.0.4~grafana1. It needs
+    Go, git and network access.
+  * The Alloy package is the upstream release, downloaded and verified
+    against its SHA256SUMS, so that everything can be installed from the
+    packages built here alone.
+  * grafana-opentelemetry holds only configuration and depends on all of the
+    above. It points injected applications at http://127.0.0.1:14318, where
+    nothing listens until Alloy runs with its config.alloy.
+  * grafana-opentelemetry-bundle contains everything in one package, laid out
+    as in the others, and replaces them. The maintainer scripts of the
+    injector and Alloy packages are shipped unchanged inside it. It builds the
+    injector and Alloy packages itself, so that it can be built on its own,
+    and needs a container image with dpkg-deb for that.
 
-    apt-get install ./grafana-opentelemetry_*.deb ./opentelemetry-*.deb ./grafana-otel-*.deb
-
-Installing it activates the injector, which is in /etc/ld.so.preload, and
-points injected applications at http://127.0.0.1:14318, but nothing listens
-there until Alloy is run with /etc/grafana-opentelemetry/config.alloy.
-That configuration can be checked and run with:
-
-    alloy validate /etc/grafana-opentelemetry/config.alloy
-    alloy run --storage.path=/tmp/alloy /etc/grafana-opentelemetry/config.alloy
-
-and the telemetry it receives is counted by otelcol_receiver_accepted_* on
-http://127.0.0.1:12345/metrics.
-
-
-MANUAL VERIFICATION
--------------------
-
-    dpkg-deb --info sdk/packaging/java/build/beyla-packaging/*.deb
-    dpkg-deb --contents sdk/packaging/java/build/beyla-packaging/*.deb
-
-To try a package in a disposable container, install it, then the upstream
-injector from the opentelemetry-packaging releases:
-
-  https://github.com/open-telemetry/opentelemetry-packaging/releases
-
-    docker run --rm -v $PWD/sdk/packaging/java/build/beyla-packaging:/pkg:ro debian:trixie sh -c \
-      'dpkg -i /pkg/*.deb && ls /etc/opentelemetry/injector/conf.d'
-
-Applications started after the injector package is installed are instrumented;
-the Java agent logs its version at startup. Node.js needs version 22.15.0
-or newer.
+A package's version is that of its component followed by "-" and REVISION.
+The Python, Ruby and .NET packages carry only the glibc build, so musl
+systems such as Alpine are not covered. Node.js needs 22.15.0 or newer.
 
 
 STATIC INSTALLER
 ----------------
 
-For hosts where the packages cannot be used, sdk/packaging/installer builds one
-self-contained executable per architecture that carries everything of the
-bundle package and installs it by itself: the Java, .NET, Node.js, Python and
-Ruby agents, the injector and Alloy. It is a Go program that embeds the
-release, built in a Dockerfile from SDK_DIST and the Alloy release, which is
-checked against its SHA256SUMS, so it needs only a container engine:
-
-    make -C sdk/packaging/installer installer SDK_DIST=$PWD/sdk/build/beyla-sdk/arm64/dist SDK_ARCH=arm64
-
-"make -C sdk installer" builds it from the built SDK artifacts, and
-"make -C sdk build-installer" builds the SDKs first, as for the packages. They
-accept REVISION and write the executable, named
-grafana-opentelemetry-installer_<REVISION>_linux_<arch> and about 250 MB, to
-sdk/build/beyla-sdk/packages; run directly, the Makefile writes it to
-build/beyla-packaging/ in its directory. Run it as root on a systemd and glibc
-host of that architecture:
+For hosts where the packages cannot be used, packaging/installer builds one
+self-contained executable per architecture with everything of the bundle
+package embedded. It needs only a container engine to build, and runs as root
+on a systemd and glibc host:
 
     grafana-opentelemetry-installer install
     grafana-opentelemetry-installer status
-    grafana-opentelemetry-installer files
+    grafana-opentelemetry-installer files        # every file it owns
+    grafana-opentelemetry-installer rollback
     grafana-opentelemetry-installer uninstall [--purge]
 
-"files" prints every file the installer owns, one per line: those of each
-installed release, the manifest, the "current" link and the configuration
-files it wrote, but not /etc/ld.so.preload, which is shared.
+It refuses to run when dpkg or rpm report the same software as installed.
 
-Everything but the configuration goes below /opt/grafana-opentelemetry
-(--prefix selects another directory), in one directory per release and a
-"current" symlink to one of them. The installer owns only what it creates
-there, recorded in manifest.json. It refuses a prefix that holds other
-files, and neither "uninstall" nor an upgrade removes anything else in it:
+Releases are extracted below /opt/grafana-opentelemetry (--prefix selects
+another directory), one directory per release, with a "current" symlink and a
+manifest. The configuration goes to /etc, where the injector reads it, and
+the injector is added to /etc/ld.so.preload without touching other entries.
+Alloy gets a systemd unit that, like the packages, is not enabled or started.
 
-  * /etc/opentelemetry/injector/conf.d has the drop-ins of the agents, which
-    name the directory of the release, and /etc/ld.so.preload gets the
-    injector library below "current", added without touching other entries.
-  * /etc/grafana-opentelemetry has env.conf and config.alloy, as in the
-    product package.
-  * /etc/systemd/system/alloy.service runs Alloy with config.alloy as a
-    dynamic user. Like the packages it is not enabled or started.
-
-The injector reads /etc/opentelemetry/injector, which is why that stays in
-/etc. The installer refuses to run when dpkg or rpm report the packages of the
-same software as installed. "uninstall" removes the preload entry first,
-because the dynamic linker complains in every process about an entry that
-points at a missing file.
-
-Installing a newer installer upgrades: it extracts the release into its own
-directory and switches "current" with one rename, so that no file in use is
-rewritten, and keeps the previous release next to it for "rollback", which
-switches to it, and back again if run twice. Alloy is restarted if it was
-running. "install" with a lower REVISION than the installed one needs --force.
-
-An upgrade, a rollback or an install either completes or is undone: if the
-configuration, the preload entry, the manifest, the systemd reload or the
-Alloy restart fails, the files, the "current" link and the preload entry are
-restored, systemd is reloaded again, Alloy is restarted if it was running, and
-a release extracted by the failed run is removed, unless processes already use
-it or the restoring failed, in which case it is kept and recorded as owned, so
-that a later "install" or "uninstall" removes it once it is unused.
-
-A process started under an older release keeps using that release's
-directory: the drop-ins give the agents and the injector library by its real
-path, and Alloy's unit does too. Applications are therefore not moved to the
-new release by an upgrade; they pick it up when they restart, and the upgrade
-does not restart them. Before it removes a release that is neither current nor
-previous, and in "uninstall", the installer scans /proc for processes that
-map or name files in it and keeps the release, and "uninstall" says which
-ones it left. A later "install" or "uninstall" removes them once unused. The
-scan sees the injector library mapped into every injected process, but not
-processes in another mount namespace, so the guarantee is best effort for
-containers that do not share the host's /opt.
-
-Configuration files in /etc/grafana-opentelemetry are updated only if they
-are unchanged since they were installed. An edited file is kept, and the new
-default is written next to it as <file>.new. "uninstall" removes the
-unmodified ones, and all of them, and the data of Alloy, with --purge.
+  * Ownership. The installer owns only what the manifest records. It refuses
+    a prefix that holds other files, and neither an upgrade nor "uninstall"
+    removes anything else.
+  * Failure safety. An install, upgrade or rollback either completes or is
+    undone: the files, the symlink, the preload entry and the manifest are
+    restored, systemd is reloaded and Alloy is restarted if it was running.
+  * Upgrades. The previous release is kept for "rollback". A lower REVISION
+    needs --force. Alloy is restarted, but applications are not: a process
+    keeps using the release it started with and picks up the new one when it
+    restarts, because the configuration names each release's real directory,
+    not "current".
+  * Releases in use. A release no longer wanted is kept while any process
+    maps or names files in it, found by scanning /proc, and removed by a
+    later "install" or "uninstall" once unused. Processes in another mount
+    namespace are not seen, so this is best effort for containers that do not
+    share the host's /opt.
+  * Configuration. Files in /etc/grafana-opentelemetry are updated only if
+    unchanged since installed; an edited file is kept and the new default is
+    written next to it as <file>.new. "uninstall" removes the unmodified ones,
+    and all of them and Alloy's data with --purge.
+  * AppArmor. The injector library is preloaded into every process, so a
+    program confined by an AppArmor profile that does not allow reading below
+    the prefix cannot load it: the dynamic linker prints an error on the
+    program's standard error and it runs uninstrumented. This was observed on
+    Ubuntu, whose profiles for hostname, locale, lsblk and systemd-detect-virt
+    deny /opt. Installing with --prefix /usr/lib/grafana-opentelemetry removed
+    these library access denials for those profiles. It does not guarantee
+    compatibility with arbitrary AppArmor policies, which may need a rule of
+    their own, and a profile may still deny what the injector reads from
+    /proc, silently.
