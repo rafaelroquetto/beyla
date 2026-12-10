@@ -285,11 +285,13 @@ is about 250 MB. Run as root on a systemd and glibc host of that architecture:
 
 Everything but the configuration goes below /opt/grafana-opentelemetry
 (--prefix selects another directory), in one directory per release and a
-"current" symlink to one of them:
+"current" symlink to one of them. The installer owns only what it creates
+there, recorded in manifest.json. It refuses a prefix that holds other
+files, and neither "uninstall" nor an upgrade removes anything else in it:
 
   * /etc/opentelemetry/injector/conf.d has the drop-ins of the agents, which
-    point through "current", and /etc/ld.so.preload gets the injector library
-    below "current", added without touching other entries.
+    name the directory of the release, and /etc/ld.so.preload gets the
+    injector library below "current", added without touching other entries.
   * /etc/grafana-opentelemetry has env.conf and config.alloy, as in the
     product package.
   * /etc/systemd/system/alloy.service runs Alloy with config.alloy as a
@@ -300,3 +302,34 @@ The injector reads /etc/opentelemetry/injector, which is why that stays in
 same software as installed. "uninstall" removes the preload entry first,
 because the dynamic linker complains in every process about an entry that
 points at a missing file.
+
+Installing a newer installer upgrades: it extracts the release into its own
+directory and switches "current" with one rename, so that no file in use is
+rewritten, and keeps the previous release next to it for "rollback", which
+switches to it, and back again if run twice. Alloy is restarted if it was
+running. "install" with a lower REVISION than the installed one needs --force.
+
+An upgrade, a rollback or an install either completes or is undone: if the
+configuration, the preload entry, the manifest, the systemd reload or the
+Alloy restart fails, the files, the "current" link and the preload entry are
+restored, systemd is reloaded again, Alloy is restarted if it was running, and
+a release extracted by the failed run is removed, unless processes already use
+it or the restoring failed, in which case it is kept and recorded as owned, so
+that a later "install" or "uninstall" removes it once it is unused.
+
+A process started under an older release keeps using that release's
+directory: the drop-ins give the agents and the injector library by its real
+path, and Alloy's unit does too. Applications are therefore not moved to the
+new release by an upgrade; they pick it up when they restart, and the upgrade
+does not restart them. Before it removes a release that is neither current nor
+previous, and in "uninstall", the installer scans /proc for processes that
+map or name files in it and keeps the release, and "uninstall" says which
+ones it left. A later "install" or "uninstall" removes them once unused. The
+scan sees the injector library mapped into every injected process, but not
+processes in another mount namespace, so the guarantee is best effort for
+containers that do not share the host's /opt.
+
+Configuration files in /etc/grafana-opentelemetry are updated only if they
+are unchanged since they were installed. An edited file is kept, and the new
+default is written next to it as <file>.new. "uninstall" removes the
+unmodified ones, and all of them, and the data of Alloy, with --purge.
