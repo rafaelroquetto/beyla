@@ -91,6 +91,39 @@ Packages and the installer, of all architectures, go to
 build/beyla-sdk/packages.
 
 
+CONFIGURATION
+-------------
+
+The packages and the static installer are configured through the same three
+files, which are the only interface:
+
+  /etc/grafana-opentelemetry/config.alloy   Alloy configuration. Alloy runs
+                                            this file.
+  /etc/grafana-opentelemetry/alloy.env      Optional environment of Alloy
+                                            only, which may hold credentials:
+                                            root:root, mode 0600.
+  /etc/grafana-opentelemetry/env.conf       Environment of the instrumented
+                                            applications, read by the
+                                            injector.
+
+alloy.env is read by systemd for alloy.service, through EnvironmentFile=, and
+by nothing else; config.alloy reads it with sys.env(). It is never created
+or removed by a package, and Alloy starts without it.
+
+The packages make Alloy use these files with a drop-in of alloy.service, which
+also keeps CUSTOM_ARGS of /etc/default/alloy and ignores the other settings
+of /etc/alloy and /etc/default/alloy. config.alloy and env.conf are
+conffiles: dpkg keeps the administrator's edits on upgrade and deletes them on
+purge. alloy.env belongs to the administrator and outlives the packages.
+Installing, upgrading or removing the product package, or the bundle, has
+systemd reload alloy.service, but neither enables or starts Alloy, and a
+running Alloy keeps its configuration until restarted. The Alloy package
+itself restarts Alloy when it is upgraded, even if it was stopped.
+
+The installer's handling of the files is described under PERSONALIZED
+INSTALLER.
+
+
 NATIVE PACKAGES
 ---------------
 
@@ -112,7 +145,8 @@ container, which needs no installation.
     packages built here alone.
   * grafana-opentelemetry holds only configuration and depends on all of the
     above. It points injected applications at http://127.0.0.1:14318, where
-    nothing listens until Alloy runs with its config.alloy.
+    nothing listens until Alloy is started, and makes Alloy use the files of
+    CONFIGURATION.
   * grafana-opentelemetry-bundle contains everything in one package, laid out
     as in the others, and replaces them. The maintainer scripts of the
     injector and Alloy packages are shipped unchanged inside it. It builds the
@@ -186,13 +220,7 @@ PERSONALIZED INSTALLER
 A personalized installer is the generic executable with a configuration
 payload appended, so that the installed product is configured without the
 customer writing files. The configuration interface is the filesystem; the
-payload only carries the files:
-
-  /etc/grafana-opentelemetry/config.alloy   Alloy configuration.
-  /etc/grafana-opentelemetry/alloy.env      Environment of Alloy only, which
-                                            may hold credentials.
-  /etc/grafana-opentelemetry/env.conf       Environment of the instrumented
-                                            applications.
+payload only carries the files of CONFIGURATION.
 
 "personalize" creates one from the running installer, which is not modified,
 and a directory holding any of the three files, with mode 0700 because it may
@@ -240,10 +268,8 @@ administrator.
     the administrator, so a later payload is rejected for them too; remove them
     first, or use "uninstall --purge" while the installer is installed.
 
-alloy.env is read by alloy.service only, with EnvironmentFile=, and never by
-the injector or the applications, whose environment is env.conf. It is
-created with mode 0600 only when a payload provides it. The syntax it accepts
-is a subset of systemd's, and anything else is rejected, never reinterpreted:
+The installer creates alloy.env with mode 0600 only when a payload provides
+it. The syntax it accepts is a subset of systemd's, and anything else is rejected, never reinterpreted:
 blank lines, whole-line comments starting with # or ;, and NAME=VALUE with an
 unquoted value (surrounding whitespace is removed, no quotes or backslashes),
 a 'single-quoted' value or a "double-quoted" value with only \\ and \" escapes.
